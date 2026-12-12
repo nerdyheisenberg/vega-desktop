@@ -84,6 +84,13 @@ jobs:
           linker = "${BIN}/armv7a-linux-androideabi21-clang"
           EOF
 
+      - name: Use side-by-side test package ID and app label
+        run: |
+          sed -i 's/applicationId = "com\.vega\.desktop"/applicationId = "com.vega.desktop.test"/' src-tauri/gen/android/app/build.gradle.kts
+          sed -i 's/>"Vega"</>"Vega Test"</g' src-tauri/gen/android/app/src/main/res/values/strings.xml
+          grep -q 'applicationId = "com.vega.desktop.test"' src-tauri/gen/android/app/build.gradle.kts
+          grep -q '"Vega Test"' src-tauri/gen/android/app/src/main/res/values/strings.xml
+
       - name: Build Android APK
         env:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
@@ -115,14 +122,15 @@ jobs:
           $BUILD_TOOLS/zipalign -p 4 "$UNSIGNED_APK" app-aligned.apk
           $BUILD_TOOLS/apksigner sign --ks release.jks --ks-key-alias "$KEY_ALIAS" \
             --ks-pass pass:"$KEYSTORE_PASSWORD" --key-pass pass:"$KEY_PASSWORD" \
-            --out vega-tv-android.apk app-aligned.apk
-          $BUILD_TOOLS/apksigner verify vega-tv-android.apk
+            --out vega-tv-android-test.apk app-aligned.apk
+          $BUILD_TOOLS/apksigner verify vega-tv-android-test.apk
+          $BUILD_TOOLS/aapt2 dump badging vega-tv-android-test.apk | grep -E "^(package:|application-label:)"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: vega-tv-android-remote-fix
-          path: vega-tv-android.apk
+          path: vega-tv-android-test.apk
           if-no-files-found: error
 
       - name: Publish test pre-release
@@ -131,7 +139,7 @@ jobs:
         run: |
           TAG=android-tv-remote-fix
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" vega-tv-android.apk \
+          gh release create "$TAG" vega-tv-android-test.apk \
             --target "$GITHUB_SHA" --prerelease \
             --title "Vega Android TV - remote fix test (${GITHUB_SHA::7})" \
-            --notes "Test build of ${GITHUB_REF_NAME} @ ${GITHUB_SHA}. Stops using the Gamepad API on Android so Bluetooth remotes (Sony Bravia etc.) deliver D-pad presses as normal key events again, like v2.0.4. Self-signed: uninstall the official Vega app before installing."
+            --notes "Side-by-side test build (package com.vega.desktop.test, launcher name 'Vega Test') of ${GITHUB_REF_NAME} @ ${GITHUB_SHA}. Installs alongside your existing Vega v2.0.4 app without uninstalling or losing data. Stops using the Gamepad API on Android so Bluetooth remotes (Sony Bravia etc.) deliver D-pad presses as normal key events again."
